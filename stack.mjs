@@ -8,7 +8,7 @@ export const localDay = (date = new Date()) =>
 
 export function lemmaMatches(lemma, term) {
   const query = normalize(term);
-  return [lemma.es, lemma.ru, ...Object.values(lemma.forms ?? {}).map(form => form.es)]
+  return [lemma.es, lemma.ru, ...(lemma.aliases ?? []), ...Object.values(lemma.forms ?? {}).map(form => form.es)]
     .some(field => normalize(field).includes(query));
 }
 
@@ -20,7 +20,7 @@ export function filterCards(cards, filters, lemmas) {
     const uses = card.words.filter(use => !filters.words.length || filters.words.includes(use.id));
     return levelMatches(card, filters.level)
       && (!filters.types.length || filters.types.includes(card.type))
-      && (!filters.topics.length || (card.type === 'word'
+      && (!filters.topics.length || filters.topics.includes(card.collection) || (card.type === 'word'
         ? card.topics.some(topic => filters.topics.includes(topic))
         : filters.topics.includes(card.topic)))
       && (!questionsOnly || (card.type === 'word'
@@ -60,6 +60,42 @@ export function mixEntries(entries, random = Math.random) {
   return ordered;
 }
 
+// Сначала берём разные конструкции. Учитываем артикли и замену одного слова.
+function sentencePatterns(card) {
+  if (card.type !== 'sentence') return [];
+  const tokens = (card.es.toLowerCase().match(/\p{L}+/gu) ?? [])
+    .filter(word => !['el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas'].includes(word));
+  if (tokens.length < 2) return [];
+  const keys = [];
+  // У коротких фраз оставляем начальный глагол, например «Compro …».
+  for (let i = tokens.length === 2 ? 1 : 0; i < tokens.length; i++) {
+    const pattern = [...tokens];
+    pattern[i] = '*';
+    keys.push(pattern.join(' '));
+  }
+  // Две подстановки в одной учебной серии, например «Compro … en …».
+  if (tokens.length === 4 && tokens[2] === 'en') keys.push(tokens[0] + ' * en *');
+  return keys;
+}
+
+function variedSelection(pool, size, selected = []) {
+  const result = [...selected];
+  const seen = new Set(selected.flatMap(sentencePatterns));
+  const later = [];
+  for (const card of pool) {
+    if (result.length >= size) break;
+    const patterns = sentencePatterns(card);
+    if (patterns.some(key => seen.has(key))) {
+      later.push(card);
+      continue;
+    }
+    result.push(card);
+    for (const key of patterns) seen.add(key);
+  }
+  // Узкие фильтры по-прежнему дают все доступные карточки.
+  return result.concat(later.slice(0, size - result.length));
+}
+
 export function customStack(matches, words, size, random = Math.random) {
   const pool = shuffle(matches, random);
   const uncovered = new Set(words);
@@ -72,7 +108,7 @@ export function customStack(matches, words, size, random = Math.random) {
     stack.push(card);
     card.words.forEach(use => uncovered.delete(use.id));
   }
-  return stack.concat(pool.slice(0, size - stack.length));
+  return variedSelection(pool, size, stack);
 }
 
 export function eventStats(events) {
@@ -117,10 +153,10 @@ export function dailyStack(cards, progress, level, day) {
     if (reviews.length === 10) break;
   }
   const topicOrder = Object.keys(TOPICS);
-  const fresh = ranked.filter(card => card.type !== 'word' && !introduced.has(card.id))
+  const candidates = ranked.filter(card => card.type !== 'word' && !introduced.has(card.id))
     .sort((a, b) => Number(['riddle', 'joke'].includes(a.type)) - Number(['riddle', 'joke'].includes(b.type))
-      || topicOrder.indexOf(a.topic) - topicOrder.indexOf(b.topic))
-    .slice(0, Math.min(Math.max(0, 5 - reserved.size), 10 - reviews.length));
+      || topicOrder.indexOf(a.topic) - topicOrder.indexOf(b.topic));
+  const fresh = variedSelection(candidates, Math.min(Math.max(0, 5 - reserved.size), 10 - reviews.length));
   return {
     entries: [...reviews, ...fresh.map(card => ({ card, direction: 'es-ru' }))],
     newIds: fresh.map(card => card.id),
@@ -144,7 +180,7 @@ export function dailyPractice(cards, progress, level, day, random = Math.random)
     return true;
   });
   const selected = new Set(variety);
-  const entries = [...variety, ...pool.filter(card => !selected.has(card))].slice(0, 10).map(card => {
+  const entries = variedSelection(pool.filter(card => !selected.has(card)), 10, variety).map(card => {
     const rated = ['es-ru', 'ru-es'].filter(direction => ratings.has(cardKey(card, direction)));
     const direction = card.type === 'sentence' && rated.length
       ? rated[Math.floor(random() * rated.length)] : 'es-ru';

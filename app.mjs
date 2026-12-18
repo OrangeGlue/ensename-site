@@ -11,6 +11,7 @@ const allCards = [...cards.values()];
 const allLemmas = [...lemmas.values()];
 const WORD_SUGGESTION_LIMIT = 7;
 const WORD_RESULT_LIMIT = 12;
+const VERB_SUGGESTION_LIMIT = 5;
 const storage = {
   getItem: key => window.localStorage.getItem(key),
   setItem: (key, value) => window.localStorage.setItem(key, value),
@@ -19,6 +20,7 @@ const model = {
   view: 'home', level: levels[0], store: openProgress(storage), scratch: emptyProgress(),
   filters: { types: [], topics: [], groups: [], words: [], people: [] },
   direction: 'es-ru', size: 10, query: '', sessionId: null,
+  verbDraft: new Set(),
   answer: false, reading: false, translation: false, answerReading: false, answerTranslation: false,
   exampleHints: new Set(),
   incoming: null, result: null,
@@ -136,38 +138,71 @@ function matches() {
   return filterCards(allCards, { ...model.filters, level: model.level }, lemmas);
 }
 
-function wordOptions() {
+const isVerb = id => lemmas.get(id)?.groups.includes('verb');
+const lemmaLabel = lemma => lemma.es + ' — ' + lemma.ru;
+
+function wordFrequency() {
   const frequency = new Map();
   for (const card of allCards.filter(card => levelMatches(card, model.level))) {
     for (const id of new Set(card.words.map(use => use.id))) frequency.set(id, (frequency.get(id) ?? 0) + 1);
   }
+  return frequency;
+}
+
+function wordOptions() {
+  const frequency = wordFrequency();
   const chosen = model.filters.words;
   const searching = Boolean(model.query.trim());
   const available = allLemmas.filter(lemma => frequency.has(lemma.id) && !chosen.includes(lemma.id)
     && (!searching || lemmaMatches(lemma, model.query)));
   if (!searching) available.sort((a, b) => frequency.get(b.id) - frequency.get(a.id));
-  const label = lemma => lemma.es + ' — ' + lemma.ru;
   const choices = available.slice(0, searching ? WORD_RESULT_LIMIT : WORD_SUGGESTION_LIMIT)
-    .map(lemma => button('+ ' + label(lemma), 'add-word', 'word-option', 'data-id="' + escape(lemma.id)
-      + '" aria-label="' + escape('добавить ' + label(lemma)) + '"')).join('');
-  const selected = chosen.map(id => lemmas.get(id)).filter(Boolean)
-    .map(lemma => button(label(lemma) + ' ×', 'remove-word', 'word-option selected-word', 'data-id="' + escape(lemma.id)
-      + '" aria-label="' + escape('убрать ' + label(lemma)) + '"')).join('');
+    .map(lemma => button('+ ' + lemmaLabel(lemma), 'add-word', 'word-option', 'data-id="' + escape(lemma.id)
+      + '" aria-label="' + escape('добавить ' + lemmaLabel(lemma)) + '"')).join('');
+  const selected = chosen.filter(id => !isVerb(id)).map(id => lemmas.get(id)).filter(Boolean)
+    .map(lemma => button(lemmaLabel(lemma) + ' ×', 'remove-word', 'word-option selected-word', 'data-id="' + escape(lemma.id)
+      + '" aria-label="' + escape('убрать ' + lemmaLabel(lemma)) + '"')).join('');
   return (selected ? '<div class="word-list" role="group" aria-label="выбранные слова">' + selected + '</div>' : '')
     + (choices ? '<p class="word-caption">' + (searching ? 'совпадения' : 'частые слова') + '</p>'
       + '<div class="word-list">' + choices + '</div>' : searching ? '<p class="word-caption">других совпадений нет</p>' : '')
     + (searching && available.length > WORD_RESULT_LIMIT ? '<p class="word-caption">уточните запрос, чтобы увидеть остальные слова</p>' : '');
 }
 
-function updateWordOptions() {
-  root.querySelector('#word-options').innerHTML = wordOptions();
+function updateVerbTrigger() {
+  const count = model.filters.words.filter(isVerb).length;
+  root.querySelector('#verb-count').textContent = count ? 'выбрано глаголов: ' + count : '';
+  const trigger = root.querySelector('[data-action="pick-verbs"]');
+  trigger.textContent = count ? 'изменить' : 'выбрать глаголы';
+  trigger.setAttribute('aria-label', count ? 'изменить выбранные глаголы' : 'выбрать глаголы');
 }
 
-function changeWords(words) {
+function updateVerbOptions() {
+  const query = root.querySelector('#verb-query').value;
+  const frequency = wordFrequency();
+  const verbs = allLemmas.filter(lemma => isVerb(lemma.id)
+    && (frequency.has(lemma.id) || model.verbDraft.has(lemma.id)) && lemmaMatches(lemma, query))
+    .sort((a, b) => a.es.localeCompare(b.es, 'es'));
+  const frequent = query.trim() ? [] : [...verbs].sort((a, b) => (frequency.get(b.id) ?? 0) - (frequency.get(a.id) ?? 0))
+    .slice(0, VERB_SUGGESTION_LIMIT);
+  const frequentIds = new Set(frequent.map(lemma => lemma.id));
+  const choices = entries => entries.map(lemma => '<label class="choice"><input type="checkbox" data-verb value="'
+    + escape(lemma.id) + '"' + (model.verbDraft.has(lemma.id) ? ' checked' : '')
+    + '><span><span lang="es">' + escape(lemma.es) + '</span> — ' + escape(lemma.ru) + '</span></label>').join('');
+  root.querySelector('#verb-options').innerHTML = (frequent.length ? '<h3>частые глаголы</h3>' + choices(frequent)
+    + '<h3>остальные глаголы</h3>' : '') + choices(verbs.filter(lemma => !frequentIds.has(lemma.id)))
+    + (verbs.length ? '' : '<p>совпадений нет</p>');
+}
+
+function updateWordOptions() {
+  root.querySelector('#word-options').innerHTML = wordOptions();
+  updateVerbTrigger();
+}
+
+function changeWords(words, focus = '#query') {
   model.filters.words = words;
   updateWordOptions();
   updateMatches();
-  root.querySelector('#query').focus({ preventScroll: true });
+  root.querySelector(focus).focus({ preventScroll: true });
 }
 
 function updateMatches() {
@@ -212,11 +247,17 @@ function builder() {
       + filterDisclosure('лица глаголов', 'people', checks('people', PERSONS))
       + '<details class="word-filter"><summary>конкретные слова</summary>'
       + '<label class="block">найти слово или форму<input type="search" id="query" value="'
-      + escape(model.query) + '" placeholder="например, vivís или писать"></label><div id="word-options">' + wordOptions() + '</div>'
+      + escape(model.query) + '" placeholder="например, vivís или писать"></label>'
+      + actions('<span id="verb-count"></span>' + button('выбрать глаголы', 'pick-verbs', 'word-option', 'aria-haspopup="dialog"'))
+      + '<div id="word-options">' + wordOptions() + '</div>'
       + button('очистить', 'clear-words', 'word-option clear-words') + '</details></div>'
       + '<p id="matches" aria-live="polite"></p>'
       + actions(button('начать', 'start', 'primary', 'id="start"') + button('сбросить фильтры', 'reset'))
-    + '</section></div>';
+    + '</section><dialog id="verb-picker" class="panel verb-picker" aria-labelledby="verb-heading">'
+    + '<h2 id="verb-heading">выбрать глаголы</h2>'
+    + '<label class="block">найти глагол, форму или перевод<input type="search" id="verb-query" autofocus></label>'
+    + '<div id="verb-options" class="verb-options"></div>'
+    + actions(button('добавить', 'apply-verbs', 'primary') + button('отмена', 'cancel-verbs')) + '</dialog></div>';
 }
 
 const hint = (label, action, isOpen, attributes = '') => button(isOpen ? 'скрыть ' + label[1] : label[0],
@@ -368,7 +409,10 @@ function render() {
   const blocked = model.store.blocked ? '<p class="notice">' + escape(model.store.blocked)
     + ' используйте сборку, в которой сохранён прогресс. исходный файл можно скачать в разделе «прогресс»</p>' : '';
   root.innerHTML = blocked + views[model.view]();
-  if (model.view === 'builder') updateMatches();
+  if (model.view === 'builder') {
+    updateVerbTrigger();
+    updateMatches();
+  }
 }
 
 function begin(entries, day = null, newIds = []) {
@@ -463,6 +507,18 @@ const handlers = {
   'add-word': control => changeWords([...model.filters.words, control.dataset.id]),
   'remove-word': control => changeWords(model.filters.words.filter(id => id !== control.dataset.id)),
   'clear-words': () => changeWords([]),
+  'pick-verbs': () => {
+    model.verbDraft = new Set(model.filters.words.filter(isVerb));
+    root.querySelector('#verb-query').value = '';
+    updateVerbOptions();
+    root.querySelector('#verb-options').scrollTop = 0;
+    root.querySelector('#verb-picker').showModal();
+  },
+  'apply-verbs': () => {
+    root.querySelector('#verb-picker').close();
+    changeWords([...model.filters.words.filter(id => !isVerb(id)), ...model.verbDraft], '[data-action="pick-verbs"]');
+  },
+  'cancel-verbs': () => root.querySelector('#verb-picker').close(),
   'start-format': control => {
     const type = control.dataset.format;
     startCustomStack(allCards.filter(card => card.type === type && levelMatches(card, model.level)));
@@ -541,6 +597,11 @@ document.addEventListener('click', event => {
 });
 
 root.addEventListener('input', event => {
+  if (event.target.id === 'verb-query') {
+    updateVerbOptions();
+    root.querySelector('#verb-options').scrollTop = 0;
+    return;
+  }
   if (event.target.id !== 'query') return;
   model.query = event.target.value;
   updateWordOptions();
@@ -549,6 +610,11 @@ root.addEventListener('input', event => {
 
 root.addEventListener('change', async event => {
   const control = event.target;
+  if (control.hasAttribute('data-verb')) {
+    if (control.checked) model.verbDraft.add(control.value);
+    else model.verbDraft.delete(control.value);
+    return;
+  }
   const group = control.dataset.group;
   if (group) {
     model.filters[group] = control.checked ? [...model.filters[group], control.value] : model.filters[group].filter(value => value !== control.value);

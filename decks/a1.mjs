@@ -1,4 +1,6 @@
 import { vocabularyCards, vocabularyLemmas } from './a1-vocabulary.mjs';
+import { lessonCards, lessonForms, lessonLemmas } from './a1-lessons.mjs';
+import { verbCards } from './a1-verbs.mjs';
 import { repetitionCards } from './a1-repetition.mjs';
 
 const verb = (id, es, ru, reading, forms, usage) => ({
@@ -75,7 +77,8 @@ const lemmas = [
     '1s': ['tengo', 'тэ́нго'], '2s': ['tienes', 'тье́нэс'], '3s': ['tiene', 'тье́нэ'],
     '1p': ['tenemos', 'тэнэ́мос'], '2p': ['tenéis', 'тэнэ́йс'], '3p': ['tienen', 'тье́нэн'],
   }),
-  verb('haber', 'haber', 'иметься, есть', 'абэ́р', { imp: ['hay', 'а́й'] }),
+  verb('haber', 'haber', 'иметься, есть', 'абэ́р', { imp: ['hay', 'а́й'] },
+    'Hay означает «есть, имеется». В сложном прошедшем времени haber служит вспомогательным глаголом. Формы he, has, ha, hemos, habéis, han сочетаются с причастием. He comido — я поела.'),
   verb('ir', 'ir', 'идти, ехать', 'и́р', {
     '1s': ['voy', 'бо́й'], '2s': ['vas', 'ба́с'], '3s': ['va', 'ба́'],
     '1p': ['vamos', 'ба́мос'], '2p': ['vais', 'ба́йс'], '3p': ['van', 'ба́н'],
@@ -1051,7 +1054,9 @@ const cards = [
 ];
 
 export default {
-  id: 'es-a1', level: 'A1', version: '0.3.0-pilot.2', status: 'pilot',
-  cards: [...cards, ...vocabularyCards, ...repetitionCards],
-  lemmas: [...lemmas, ...vocabularyLemmas],
+  id: 'es-a1', level: 'A1', version: '0.4.0-pilot.2', status: 'pilot',
+  cards: [...cards, ...vocabularyCards, ...repetitionCards,
+    ...lessonCards.map(card => ({ ...card, collection: 'lessons' })), ...verbCards],
+  lemmas: [...lemmas, ...vocabularyLemmas, ...lessonLemmas.map(lemma => ({ ...lemma, collection: 'lessons' }))]
+    .map(lemma => lessonForms[lemma.id] ? { ...lemma, aliases: lessonForms[lemma.id] } : lemma),
 };

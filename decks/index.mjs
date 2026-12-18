@@ -2,6 +2,25 @@ import a1 from './a1.mjs';
 
 export const PACKS = [a1];
 
+function verbExamples(examples) {
+  const choices = examples.filter(card => card.collection === 'verbs');
+  if (choices.length < 3) return examples.slice(0, 3);
+  const picks = [];
+  const take = test => {
+    const options = choices.filter(card => !picks.includes(card) && test(card.es));
+    const next = options.find(card => !picks.some(pick => pick.topic === card.topic)) ?? options[0];
+    if (next) picks.push(next);
+  };
+  take(es => !es.includes('¿') && !/\bno\b/i.test(es));
+  take(es => es.includes('¿'));
+  take(es => /\bno\b/i.test(es));
+  for (const card of choices) {
+    if (picks.length === 3) break;
+    if (!picks.includes(card)) picks.push(card);
+  }
+  return picks;
+}
+
 function wordCards(pack) {
   const examplesByLemma = new Map();
   for (const card of pack.cards) {
@@ -11,17 +30,19 @@ function wordCards(pack) {
       examplesByLemma.get(id).push(card);
     }
   }
-  return pack.lemmas.map(({ id, es, ru, reading, gender }) => {
+  return pack.lemmas.map(({ id, es, ru, reading, gender, collection, forms }) => {
     const examples = examplesByLemma.get(id) ?? [];
+    const topics = new Set(examples.map(card => card.topic));
+    if (forms && examples.some(card => card.collection === 'verbs')) topics.add('verbs');
     return {
       id: id + '-word-card',
       type: 'word',
       level: pack.level,
       revision: 1,
-      es, ru, reading, gender,
+      es, ru, reading, gender, collection,
       words: [{ id }],
-      topics: [...new Set(examples.map(card => card.topic))],
-      examples: examples.slice(0, 3),
+      topics: [...topics],
+      examples: forms ? verbExamples(examples) : examples.slice(0, 3),
     };
   });
 }

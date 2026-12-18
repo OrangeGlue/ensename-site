@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.1.3-pilot.4';
+export const APP_VERSION = '0.1.4-pilot.3';
 export const STACK_SIZES = [5, 10, 15, 20, 30, 50];
 export const RELEASE_CHANNEL = 'pilot';
 export const STABLE_RELEASES = [];
@@ -12,6 +12,8 @@ export const TYPES = {
   word: 'слова',
 };
 export const TOPICS = {
+  verbs: 'Глаголы в ситуациях',
+  lessons: 'Из занятий · 18 декабря',
   intro: 'Знакомство',
   family: 'Люди и семья',
   home: 'Дом',
@@ -28,6 +30,7 @@ export const TOPICS = {
   conversation: 'Разговорные фразы',
 };
 export const GROUPS = {
+  article: 'Артикли', possessive: 'Притяжательные слова',
   verb: 'Глаголы', noun: 'Существительные', adjective: 'Прилагательные',
   pronoun: 'Местоимения', number: 'Числительные', adverb: 'Наречия', preposition: 'Предлоги',
   question: 'Вопросы', connector: 'Союзы и связки', colour: 'Цвета',
